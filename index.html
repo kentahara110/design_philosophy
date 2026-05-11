@@ -1,0 +1,1415 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reflective Interface Design</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Noto+Serif+JP:wght@200;300;400&family=Jost:wght@200;300;400&display=swap" rel="stylesheet">
+
+<style>
+  :root {
+    --bg-deep:     #08101a;
+    --bg-mid:      #0d1a27;
+    --bg-surface:  #111f2e;
+    --bg-card:     #0f1d2c;
+    --border:      rgba(80, 130, 180, 0.15);
+    --border-glow: rgba(80, 150, 200, 0.28);
+    --accent:      #3a7fa8;
+    --accent-dim:  rgba(58, 127, 168, 0.4);
+    --accent-faint:rgba(58, 127, 168, 0.12);
+    --accent-mid:  #5a9fc4;
+    --text-primary:  #c8d8e8;
+    --text-secondary:#7a9ab8;
+    --text-dim:      #4a6a84;
+    --text-quote:    #9ab4c8;
+    --shadow-deep: 0 8px 48px rgba(0,0,0,0.7);
+    --radius: 3px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background-color: var(--bg-deep);
+    color: var(--text-primary);
+    font-family: 'Noto Serif JP', 'Cormorant Garamond', Georgia, serif;
+    font-weight: 300;
+    font-size: 15px;
+    line-height: 1.9;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Language switch */
+  .lang-switch {
+    position: fixed;
+    top: 1.2rem;
+    right: 1.4rem;
+    z-index: 1000;
+    display: flex;
+    gap: 0;
+    border: 1px solid var(--border-glow);
+    border-radius: 2px;
+    overflow: hidden;
+    backdrop-filter: blur(12px);
+    background: rgba(8,16,26,0.7);
+  }
+  .lang-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-dim);
+    padding: 0.3rem 0.75rem;
+    cursor: pointer;
+    font-family: 'Jost', sans-serif;
+    font-size: 0.7rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    transition: color 0.3s, background 0.3s;
+  }
+  .lang-btn.active {
+    color: var(--accent);
+    background: var(--accent-faint);
+  }
+  .lang-btn:hover:not(.active) { color: var(--text-secondary); }
+  .lang-btn + .lang-btn { border-left: 1px solid var(--border); }
+
+  /* TOC sidebar */
+  .sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 220px;
+    height: 100vh;
+    padding: 5rem 1.2rem 2rem 1.4rem;
+    overflow-y: auto;
+    border-right: 1px solid var(--border);
+    background: rgba(8,16,26,0.92);
+    backdrop-filter: blur(10px);
+    z-index: 100;
+    transition: transform 0.35s ease;
+  }
+  .sidebar::-webkit-scrollbar { width: 3px; }
+  .sidebar::-webkit-scrollbar-track { background: transparent; }
+  .sidebar::-webkit-scrollbar-thumb { background: var(--border); }
+
+  .sidebar-label {
+    font-family: 'Jost', sans-serif;
+    font-size: 0.62rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+    margin-bottom: 1.2rem;
+    padding-bottom: 0.6rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .toc-list { list-style: none; }
+  .toc-list li { margin-bottom: 0.05rem; }
+
+  .toc-list a {
+    display: block;
+    color: var(--text-dim);
+    text-decoration: none;
+    font-size: 0.72rem;
+    font-family: 'Jost', sans-serif;
+    font-weight: 300;
+    padding: 0.28rem 0.5rem;
+    border-radius: var(--radius);
+    transition: color 0.2s, background 0.2s;
+    line-height: 1.4;
+    letter-spacing: 0.02em;
+  }
+  .toc-list a:hover {
+    color: var(--accent);
+    background: var(--accent-faint);
+  }
+  .toc-list a.part-link {
+    color: var(--text-secondary);
+    font-size: 0.68rem;
+    margin-top: 0.6rem;
+    letter-spacing: 0.07em;
+  }
+  .toc-list .toc-sub { padding-left: 0.6rem; }
+
+  /* Mobile header bar */
+  .mobile-header {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 48px;
+    background: rgba(8,16,26,0.96);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    z-index: 300;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 1rem;
+  }
+  .mobile-title {
+    font-family: 'Jost', sans-serif;
+    font-size: 0.68rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+  .mobile-right {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  /* Hamburger button */
+  .toc-toggle {
+    display: none;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    width: 36px;
+    height: 36px;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px;
+    transition: border-color 0.2s;
+  }
+  .toc-toggle:hover { border-color: var(--border-glow); }
+  .toc-toggle span {
+    display: block;
+    width: 16px;
+    height: 1px;
+    background: var(--accent);
+    transition: transform 0.25s, opacity 0.25s;
+    transform-origin: center;
+  }
+  .toc-toggle.open span:nth-child(1) { transform: translateY(5px) rotate(45deg); }
+  .toc-toggle.open span:nth-child(2) { opacity: 0; }
+  .toc-toggle.open span:nth-child(3) { transform: translateY(-5px) rotate(-45deg); }
+
+  /* Sidebar overlay for mobile */
+  .sidebar-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.55);
+    z-index: 99;
+    backdrop-filter: blur(2px);
+  }
+  .sidebar-overlay.active { display: block; }
+
+  /* Author meta */
+  .doc-meta {
+    margin-top: 1.2rem;
+  }
+  .doc-author {
+    font-family: 'Jost', sans-serif;
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    color: var(--text-secondary);
+  }
+  .copyright-line {
+    margin-top: 1.2rem;
+    border-top: 1px solid var(--border);
+    padding-top: 1rem;
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    color: var(--text-dim);
+    font-style: normal;
+    font-family: 'Jost', sans-serif;
+  }
+
+  /* Main content */
+  .main {
+    margin-left: 220px;
+    padding: 0 40px 6rem;
+    max-width: 1080px;
+    margin: 0 auto;
+    padding-left: 260px;
+  }
+
+  /* Header */
+  .doc-header {
+    padding: 5rem 0 3rem;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 3rem;
+    position: relative;
+  }
+  .doc-header::before {
+    content: '';
+    position: absolute;
+    top: 0; left: -2.5rem; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, var(--accent-dim), transparent);
+  }
+
+  .doc-eyebrow {
+    font-family: 'Jost', sans-serif;
+    font-size: 0.65rem;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: var(--accent-mid);
+    margin-bottom: 1.2rem;
+    opacity: 0.8;
+  }
+
+  .doc-title {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: clamp(2rem, 4vw, 3rem);
+    font-weight: 300;
+    color: var(--text-primary);
+    line-height: 1.2;
+    letter-spacing: 0.02em;
+    margin-bottom: 0.8rem;
+  }
+
+  .doc-subtitle {
+    font-family: 'Noto Serif JP', serif;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    font-weight: 200;
+    letter-spacing: 0.05em;
+  }
+
+  .doc-quote-hero {
+    margin: 2.4rem 0 0;
+    padding: 1.4rem 1.8rem;
+    border-left: 2px solid var(--accent-dim);
+    background: var(--accent-faint);
+    border-radius: 0 var(--radius) var(--radius) 0;
+  }
+  .doc-quote-hero p {
+    font-family: 'Noto Serif JP', serif;
+    font-size: 0.9rem;
+    color: var(--text-quote);
+    /* font-style: italic; */
+    line-height: 2;
+  }
+
+  /* Section structure */
+  .part-heading {
+    font-family: 'Jost', sans-serif;
+    font-size: 0.75rem;
+    letter-spacing: 0.25em;
+    font-weight: 400;
+    text-transform: uppercase;
+    color: var(--accent-mid);
+    margin: 4rem 0 1.2rem;
+    opacity: 0.75;
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+  }
+  .part-heading::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  h2 {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: clamp(1.4rem, 2.5vw, 1.9rem);
+    font-weight: 400;
+    color: var(--text-primary);
+    margin-bottom: 1.4rem;
+    line-height: 1.3;
+    letter-spacing: 0.01em;
+    padding-top: 0.5rem;
+  }
+
+  h3 {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: clamp(1.1rem, 2vw, 1.4rem);
+    font-weight: 400;
+    color: var(--text-secondary);
+    margin: 2rem 0 0.8rem;
+    letter-spacing: 0.02em;
+    /* font-style: italic; */
+  }
+
+  h4 {
+    font-family: 'Jost', sans-serif;
+    font-size: 0.78rem;
+    font-weight: 400;
+    letter-spacing: 0.1em;
+    color: var(--accent-mid);
+    text-transform: uppercase;
+    margin: 1.6rem 0 0.6rem;
+  }
+
+  p {
+    margin-bottom: 1.1rem;
+    color: var(--text-primary);
+    font-size: 0.93rem;
+  }
+
+  .section-block {
+    margin-bottom: 3.5rem;
+    padding-bottom: 3rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .section-block:last-child { border-bottom: none; }
+
+  /* Blockquote */
+  blockquote {
+    border-left: 2px solid var(--accent-dim);
+    padding: 1rem 1.5rem;
+    margin: 1.6rem 0;
+    background: var(--accent-faint);
+    border-radius: 0 var(--radius) var(--radius) 0;
+  }
+  blockquote p {
+    color: var(--text-quote);
+    /* font-style: italic; */
+    margin: 0;
+    font-size: 0.92rem;
+  }
+
+  /* Lists */
+  ul, ol {
+    padding-left: 1.4rem;
+    margin-bottom: 1.1rem;
+  }
+  li {
+    margin-bottom: 0.35rem;
+    color: var(--text-primary);
+    font-size: 0.93rem;
+  }
+  li::marker { color: var(--accent-dim); }
+
+  /* Principle cards */
+  .principle-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.4rem 1.6rem;
+    margin-bottom: 1rem;
+    position: relative;
+    transition: border-color 0.3s;
+  }
+  .principle-card:hover { border-color: var(--border-glow); }
+  .principle-card::before {
+    content: attr(data-num);
+    position: absolute;
+    top: 1.2rem;
+    right: 1.4rem;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 2.5rem;
+    color: var(--accent-faint);
+    line-height: 1;
+    font-weight: 300;
+  }
+  .principle-card h4 { margin-top: 0; color: var(--accent); }
+  .principle-card p { margin-bottom: 0; font-size: 0.9rem; }
+  .principle-card .en-label {
+    font-family: 'Jost', sans-serif;
+    font-size: 0.7rem;
+    letter-spacing: 0.12em;
+    color: var(--text-dim);
+    margin-bottom: 0.4rem;
+    text-transform: uppercase;
+  }
+
+  /* Tables */
+  .table-wrap {
+    overflow-x: auto;
+    margin: 1.4rem 0;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.84rem;
+    min-width: 360px;
+  }
+  thead tr {
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border-glow);
+  }
+  thead th {
+    text-align: left;
+    padding: 0.7rem 1rem;
+    color: var(--text-secondary);
+    font-family: 'Jost', sans-serif;
+    font-size: 0.68rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    font-weight: 400;
+  }
+  tbody tr {
+    border-bottom: 1px solid var(--border);
+    transition: background 0.2s;
+  }
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: var(--accent-faint); }
+  td {
+    padding: 0.65rem 1rem;
+    color: var(--text-primary);
+    vertical-align: top;
+    line-height: 1.7;
+  }
+  /* td:first-child { color: var(--text-secondary); font-style: italic; } */
+
+  /* Code/tree */
+  .tree-block {
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.4rem 1.6rem;
+    margin: 1.4rem 0;
+    overflow-x: auto;
+  }
+  .tree-block pre {
+    font-family: 'Jost', 'Courier New', monospace;
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    line-height: 1.8;
+    white-space: pre;
+  }
+
+  /* Example boxes */
+  .example-box {
+    background: var(--bg-surface);
+    border-left: 3px solid var(--border-glow);
+    padding: 0.9rem 1.2rem;
+    margin: 0.8rem 0;
+    border-radius: 0 var(--radius) var(--radius) 0;
+    font-size: 0.88rem;
+  }
+  .example-box .bad { color: #c47676; }
+  .example-box .good { color: #68ab95; }
+  .example-box .label {
+    font-family: 'Jost', sans-serif;
+    font-size: 0.62rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    margin-bottom: 0.3rem;
+  }
+  .example-box .label.bad-label { color: #c47676; }
+  .example-box .label.good-label { color: #68ab95; }
+
+  /* Divider */
+  .divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 2.5rem 0;
+  }
+
+  /* Colophon */
+  .colophon {
+    margin-top: 4rem;
+    padding-top: 2rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.78rem;
+    color: var(--text-dim);
+    /* font-style: italic; */
+    text-align: center;
+    font-family: 'Noto Serif JP', serif;
+  }
+
+  /* Strong */
+  strong {
+    /* font-weight: 600; */
+    /* color: var(--text-secondary); */
+  }
+
+  /* Language visibility */
+  [data-lang="en"] { display: none; }
+  body.lang-en [data-lang="ja"] { display: none; }
+  body.lang-en [data-lang="en"] { display: block; }
+  /* Inline spans inside text and table cells */
+  span[data-lang="en"] { display: none; }
+  body.lang-en span[data-lang="ja"] { display: none; }
+  body.lang-en span[data-lang="en"] { display: inline; }
+  /* th/td context: show as inline */
+  th [data-lang="ja"], td [data-lang="ja"] { display: inline; }
+  body.lang-en th [data-lang="ja"], body.lang-en td [data-lang="ja"] { display: none; }
+  th [data-lang="en"], td [data-lang="en"] { display: none; }
+  body.lang-en th [data-lang="en"], body.lang-en td [data-lang="en"] { display: inline; }
+
+  /* Progress line */
+  .progress-line {
+    position: fixed;
+    top: 0;
+    left: 220px;
+    right: 0;
+    height: 1px;
+    background: var(--border);
+    z-index: 200;
+  }
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent-mid));
+    width: 0%;
+    transition: width 0.1s;
+  }
+
+  /* Responsive */
+  @media (max-width: 900px) {
+    .sidebar {
+      transform: translateX(-100%);
+      top: 48px;
+      height: calc(100vh - 48px);
+      padding-top: 1.5rem;
+    }
+    .sidebar.open {
+      transform: translateX(0);
+      box-shadow: 4px 0 32px rgba(0,0,0,0.6);
+    }
+    .main {
+      margin-left: 0;
+      padding: 0 1.2rem 5rem;
+      padding-top: 1rem;
+    }
+    .mobile-header { display: flex; }
+    .toc-toggle { display: flex; }
+    .progress-line { left: 0; top: 48px; }
+    .doc-header { padding-top: 3.5rem; }
+    .lang-switch { 
+      position: static;
+      border: none;
+      background: transparent;
+      backdrop-filter: none;
+    }
+    .lang-btn { padding: 0.25rem 0.5rem; font-size: 0.65rem; }
+    .lang-btn + .lang-btn { border-left: 1px solid var(--border); }
+  }
+
+  @media (max-width: 480px) {
+    body { font-size: 14px; }
+    .main { padding: 0 1rem 5rem; padding-top: 0.8rem; }
+    .doc-title { font-size: 1.6rem; }
+    h2 { font-size: 1.2rem; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Progress bar -->
+<div class="progress-line"><div class="progress-fill" id="progress"></div></div>
+
+<!-- Mobile Header Bar -->
+<header class="mobile-header" id="mobileHeader">
+  <span class="mobile-title">Reflective Interface Design</span>
+  <div class="mobile-right">
+    <div class="lang-switch">
+      <button class="lang-btn active" id="btn-ja-m" onclick="setLang('ja')">JA</button>
+      <button class="lang-btn" id="btn-en-m" onclick="setLang('en')">EN</button>
+    </div>
+    <button class="toc-toggle" id="tocToggle" onclick="toggleTOC()" aria-label="目次">
+      <span></span><span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<!-- Sidebar overlay -->
+<div class="sidebar-overlay" id="sidebarOverlay" onclick="closeTOC()"></div>
+
+<!-- Language Switch (desktop) -->
+<div class="lang-switch" id="langSwitchDesktop" style="position:fixed;top:1.2rem;right:1.4rem;z-index:1000;backdrop-filter:blur(12px);background:rgba(8,16,26,0.7);border:1px solid rgba(80,150,200,0.28);border-radius:2px;">
+  <button class="lang-btn active" id="btn-ja" onclick="setLang('ja')">JA</button>
+  <button class="lang-btn" id="btn-en" onclick="setLang('en')">EN</button>
+</div>
+
+<!-- Sidebar TOC -->
+<nav class="sidebar" id="sidebar">
+  <div class="sidebar-label" data-lang="ja">目次</div>
+  <div class="sidebar-label" data-lang="en">Contents</div>
+  <ul class="toc-list">
+    <li><a href="#preface" class="part-link" data-lang="ja">序文</a><a href="#preface" class="part-link" data-lang="en">Preface</a></li>
+    <li><a href="#part1" class="part-link" data-lang="ja">第I部：根幹思想</a><a href="#part1" class="part-link" data-lang="en">Part I: Core Philosophy</a></li>
+    <li class="toc-sub"><a href="#s1" data-lang="ja">1. 三つの第一プリンシパル</a><a href="#s1" data-lang="en">1. Three Principals</a></li>
+    <li class="toc-sub"><a href="#s2" data-lang="ja">2. 従来UXとの差異</a><a href="#s2" data-lang="en">2. vs. Conventional UX</a></li>
+    <li class="toc-sub"><a href="#s3" data-lang="ja">3. インターフェースの再定義</a><a href="#s3" data-lang="en">3. Redefining Interface</a></li>
+    <li><a href="#part2" class="part-link" data-lang="ja">第II部：コア原則</a><a href="#part2" class="part-link" data-lang="en">Part II: Core Principles</a></li>
+    <li class="toc-sub"><a href="#s4" data-lang="ja">4. 五つのデザイン原則</a><a href="#s4" data-lang="en">4. Five Design Principles</a></li>
+    <li><a href="#part3" class="part-link" data-lang="ja">第III部：Reflective AI</a><a href="#part3" class="part-link" data-lang="en">Part III: Reflective AI</a></li>
+    <li class="toc-sub"><a href="#s5" data-lang="ja">5. AIの役割</a><a href="#s5" data-lang="en">5. Role of AI</a></li>
+    <li class="toc-sub"><a href="#s6" data-lang="ja">6. 実装レベルの指針</a><a href="#s6" data-lang="en">6. Implementation</a></li>
+    <li><a href="#part4" class="part-link" data-lang="ja">第IV部：意識中心</a><a href="#part4" class="part-link" data-lang="en">Part IV: Consciousness</a></li>
+    <li class="toc-sub"><a href="#s7" data-lang="ja">7. 意識中心インタラクション</a><a href="#s7" data-lang="en">7. Consciousness-centered</a></li>
+    <li><a href="#part5" class="part-link" data-lang="ja">第V部：環境知性</a><a href="#part5" class="part-link" data-lang="en">Part V: Ambient Intelligence</a></li>
+    <li class="toc-sub"><a href="#s8" data-lang="ja">8. AIR</a><a href="#s8" data-lang="en">8. AIR</a></li>
+    <li class="toc-sub"><a href="#s9" data-lang="ja">9. Anti-Attention Economy</a><a href="#s9" data-lang="en">9. Anti-Attention Economy</a></li>
+    <li><a href="#part6" class="part-link" data-lang="ja">第VI部：現象学的基盤</a><a href="#part6" class="part-link" data-lang="en">Part VI: Phenomenology</a></li>
+    <li class="toc-sub"><a href="#s10" data-lang="ja">10. 現象学的HCI</a><a href="#s10" data-lang="en">10. Phenomenological HCI</a></li>
+    <li class="toc-sub"><a href="#s11" data-lang="ja">11. Presence-oriented</a><a href="#s11" data-lang="en">11. Presence-oriented</a></li>
+    <li><a href="#part7" class="part-link" data-lang="ja">第VII部：倫理設計</a><a href="#part7" class="part-link" data-lang="en">Part VII: Ethics</a></li>
+    <li class="toc-sub"><a href="#s12" data-lang="ja">12. 倫理体系</a><a href="#s12" data-lang="en">12. Ethics System</a></li>
+    <li><a href="#part8" class="part-link" data-lang="ja">第VIII部：考察</a><a href="#part8" class="part-link" data-lang="en">Part VIII: Perspectives</a></li>
+    <li class="toc-sub"><a href="#s13" data-lang="ja">13. 間主観性</a><a href="#s13" data-lang="en">13. Intersubjectivity</a></li>
+    <li class="toc-sub"><a href="#s14" data-lang="ja">14. 失敗の倫理</a><a href="#s14" data-lang="en">14. Ethics of Failure</a></li>
+    <li class="toc-sub"><a href="#s15" data-lang="ja">15. 設計者の内省</a><a href="#s15" data-lang="en">15. Designer's Reflection</a></li>
+    <li class="toc-sub"><a href="#s16" data-lang="ja">16. 身体性の格差</a><a href="#s16" data-lang="en">16. Bodily Equity</a></li>
+    <li><a href="#part9" class="part-link" data-lang="ja">第IX部：統合</a><a href="#part9" class="part-link" data-lang="en">Part IX: Integration</a></li>
+    <li class="toc-sub"><a href="#s17" data-lang="ja">17–20. 思想体系の統合</a><a href="#s17" data-lang="en">17–20. Synthesis</a></li>
+  </ul>
+</nav>
+
+<!-- Main Content -->
+<main class="main">
+
+  <!-- Header -->
+  <header class="doc-header" id="top">
+    <div class="doc-eyebrow">UI / UX Design Philosophy</div>
+    <h1 class="doc-title">Reflective Interface Design</h1>
+    <div class="doc-subtitle" data-lang="ja">― 知覚・存在・意味生成を中心とするUI/UX思想体系</div>
+    <div class="doc-subtitle" data-lang="en">― A UI/UX Philosophy Centered on Perception, Existence, and Meaning-Making</div>
+    <div class="doc-meta">
+      <div class="doc-author" data-lang="ja">原健太</div>
+      <div class="doc-author" data-lang="en">Author : Kenta Hara</div>
+    </div>
+    <div class="doc-quote-hero">
+      <p data-lang="ja">「人間が自身の知覚・感情・思考の生成過程に気づくための条件を設計すること」</p>
+      <p data-lang="en">"Designing the conditions through which humans become aware of how their own perception, emotion, and thought are generated."</p>
+    </div>
+  </header>
+
+  <!-- Preface -->
+  <section class="section-block" id="preface">
+    <div class="part-heading" data-lang="ja">序文</div>
+    <div class="part-heading" data-lang="en">Preface</div>
+    <h2 data-lang="ja">序文</h2>
+    <h2 data-lang="en">Preface</h2>
+    <p data-lang="ja">多くのUI/UXデザインは、効率・最適化・タスク完遂を目的としている。そこではユーザーは「入力と出力を処理する主体」として扱われる。</p>
+    <p data-lang="en">Most UI/UX design is oriented toward efficiency, optimization, and task completion. In this paradigm, users are treated as entities that process inputs and produce outputs.</p>
+    <p data-lang="ja">しかし人間の知覚や思考は単なる情報処理ではない。身体と脳は世界そのものではなく、「世界との関係性」を生成するインターフェースである。人間は現実を直接見ているのではなく、身体・感覚・記憶・感情・無意識を通して世界を"構成"している。</p>
+    <p data-lang="en">But human perception and thought are not mere information processing. The body and brain are not the world itself — they are interfaces that generate our relationship with it. We do not directly perceive reality; we construct it through body, sensation, memory, emotion, and the unconscious.</p>
+    <p data-lang="ja">この観点に立つなら、UI/UXデザインとは単なる操作設計ではなく、「人間がどのように自己と世界を知覚するかを設計すること」になる。</p>
+    <p data-lang="en">From this perspective, UI/UX design is not merely the design of interactions — it is the design of how humans perceive themselves and the world.</p>
+    <p data-lang="ja">本ドキュメントはその思想を体系化し、<strong>内省のためのインターフェース</strong>を設計するための原理を定義する。</p>
+    <p data-lang="en">This document systematizes that philosophy and defines the principles for designing <strong>interfaces for introspection</strong>.</p>
+  </section>
+
+  <!-- Part I -->
+  <section id="part1">
+    <div class="part-heading" data-lang="ja">第I部：根幹思想</div>
+    <div class="part-heading" data-lang="en">Part I: Foundational Philosophy</div>
+
+    <div class="section-block" id="s1">
+      <h2 data-lang="ja">1. 三つの第一プリンシパル</h2>
+      <h2 data-lang="en">1. Three First Principals</h2>
+
+      <h3 data-lang="ja">1-1. 身体と脳は知覚のインターフェースである</h3>
+      <h3 data-lang="en">1-1. The Body and Brain Are Interfaces of Perception</h3>
+      <p data-lang="ja">人間は現実を直接知覚していない。視覚・聴覚・触覚・記憶・言語・感情・身体状態・社会経験を通して、脳が世界モデルを構築している。</p>
+      <p data-lang="en">Humans do not directly perceive reality. The brain constructs a model of the world through vision, hearing, touch, memory, language, emotion, bodily state, and social experience.</p>
+      <p data-lang="ja">知覚とは、受動的な受信ではなく、能動的な構成であり、予測であり、解釈であり、身体を通した編集行為である。</p>
+      <p data-lang="en">Perception is not passive reception — it is active construction, prediction, interpretation, and editing through the body.</p>
+      <blockquote><p data-lang="ja">デザインとは、知覚の条件を設計することである。</p><p data-lang="en">Design is the act of designing the conditions of perception.</p></blockquote>
+
+      <h3 data-lang="ja">1-2. 人間は"答え"ではなく"意味"を求めている</h3>
+      <h3 data-lang="en">1-2. Humans Seek Meaning, Not Answers</h3>
+      <p data-lang="ja">現代の多くのプロダクトは、正解・効率・最短経路・即時性を提供する。しかし内面的な理解は、外部から答えを与えられることで生まれるのではない。</p>
+      <p data-lang="en">Most modern products provide correct answers, efficiency, the shortest path, immediacy. But genuine inner understanding is not born from receiving answers externally.</p>
+      <p data-lang="ja">本質的な気づきは、曖昧さ・停滞・違和感・感情の揺らぎ・言語化されていない感覚との接触から生まれる。</p>
+      <p data-lang="en">Essential insight arises from contact with ambiguity, stagnation, dissonance, emotional fluctuation, and sensations not yet put into words.</p>
+      <blockquote><p data-lang="ja">内省のためのインターフェースは「答えを提供するシステム」ではなく、意味生成を支援する環境である必要がある。</p><p data-lang="en">An interface for introspection must be not a system that provides answers, but an environment that supports meaning-making.</p></blockquote>
+
+      <h3 data-lang="ja">1-3. 深層心理は"掘る"ものではなく"現れる"ものである</h3>
+      <h3 data-lang="en">1-3. The Depths of the Psyche Emerge, Not Excavated</h3>
+      <p data-lang="ja">深層心理は直接アクセスできるデータベースではない。身体感覚・反復される思考・イメージ・比喩・夢的連想・時間差を伴う気づきとして間接的に立ち現れる。</p>
+      <p data-lang="en">The unconscious is not a database you can access directly. It appears indirectly — as bodily sensation, recurring thoughts, images, metaphors, dream-like associations, and realizations delayed in time.</p>
+      <blockquote><p data-lang="ja">デザインは、まだ認識されていない自己が現れる条件をつくる必要がある。</p><p data-lang="en">Design must create the conditions through which an as-yet-unrecognized self can emerge.</p></blockquote>
+    </div>
+
+    <div class="section-block" id="s2">
+      <h2 data-lang="ja">2. 従来のUXとの根本的差異</h2>
+      <h2 data-lang="en">2. Fundamental Differences from Conventional UX</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th><span data-lang="ja">従来のUX</span><span data-lang="en">Conventional UX</span></th>
+            <th><span data-lang="ja">内省のUX</span><span data-lang="en">Reflective UX</span></th>
+          </tr></thead>
+          <tbody>
+            <tr><td><span data-lang="ja">タスク達成</span><span data-lang="en">Task achievement</span></td><td><span data-lang="ja">自己理解</span><span data-lang="en">Self-understanding</span></td></tr>
+            <tr><td><span data-lang="ja">friction削減</span><span data-lang="en">Friction reduction</span></td><td><span data-lang="ja">frictionの意味化</span><span data-lang="en">Meaning-making of friction</span></td></tr>
+            <tr><td><span data-lang="ja">即時理解</span><span data-lang="en">Immediate understanding</span></td><td><span data-lang="ja">遅延的理解</span><span data-lang="en">Delayed understanding</span></td></tr>
+            <tr><td><span data-lang="ja">一貫性</span><span data-lang="en">Consistency</span></td><td><span data-lang="ja">解釈可能性</span><span data-lang="en">Interpretability</span></td></tr>
+            <tr><td><span data-lang="ja">行動最適化</span><span data-lang="en">Behavior optimization</span></td><td><span data-lang="ja">知覚拡張</span><span data-lang="en">Perceptual expansion</span></td></tr>
+            <tr><td><span data-lang="ja">明確な導線</span><span data-lang="en">Clear navigation</span></td><td><span data-lang="ja">探索可能性</span><span data-lang="en">Explorability</span></td></tr>
+            <tr><td><span data-lang="ja">KPI中心</span><span data-lang="en">KPI-centered</span></td><td><span data-lang="ja">意識変容中心</span><span data-lang="en">Consciousness transformation</span></td></tr>
+            <tr><td><span data-lang="ja">ユーザー維持</span><span data-lang="en">User retention</span></td><td><span data-lang="ja">ユーザー自立</span><span data-lang="en">User autonomy</span></td></tr>
+            <tr><td><span data-lang="ja">正解提示</span><span data-lang="en">Providing answers</span></td><td><span data-lang="ja">問いの生成</span><span data-lang="en">Generating questions</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p data-lang="ja">Reflective Interface Designでは、「わかりやすさ」が必ずしも正義ではない。少し立ち止まること、違和感を持つこと、自分の解釈を介在させること、曖昧な余白を持つことが重要になる。</p>
+      <p data-lang="en">In Reflective Interface Design, "ease of understanding" is not always the goal. Pausing slightly, holding a sense of unease, allowing one's own interpretation to intervene, and maintaining ambiguous space — these become essential.</p>
+    </div>
+
+    <div class="section-block" id="s3">
+      <h2 data-lang="ja">3. インターフェースの再定義</h2>
+      <h2 data-lang="en">3. Redefining the Interface</h2>
+      <blockquote><p data-lang="ja">インターフェースとは、「自己との関係性を変化させる媒介」である。</p><p data-lang="en">The interface is a medium that transforms one's relationship with the self.</p></blockquote>
+      <p data-lang="ja">つまりUIは、情報を伝えるものではなく、<strong>意識状態を変容させるもの</strong>になる。</p>
+      <p data-lang="en">This means the UI is not something that conveys information — it is something that <strong>transforms states of consciousness</strong>.</p>
+
+      <h3 data-lang="ja">設計対象の拡張</h3>
+      <h3 data-lang="en">Expanding the Design Target</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th><span data-lang="ja">設計対象</span><span data-lang="en">Design Target</span></th>
+            <th><span data-lang="ja">問い</span><span data-lang="en">Question</span></th>
+          </tr></thead>
+          <tbody>
+            <tr><td><span data-lang="ja">注意</span><span data-lang="en">Attention</span></td><td><span data-lang="ja">ユーザーは今、何に注意を向けているか</span><span data-lang="en">What is the user attending to right now?</span></td></tr>
+            <tr><td><span data-lang="ja">時間感覚</span><span data-lang="en">Sense of time</span></td><td><span data-lang="ja">急かされているか。静止しているか。循環しているか</span><span data-lang="en">Rushed? Still? Cyclical?</span></td></tr>
+            <tr><td><span data-lang="ja">内的対話</span><span data-lang="en">Inner dialogue</span></td><td><span data-lang="ja">ユーザーは自分自身とどう会話しているか</span><span data-lang="en">How is the user conversing with themselves?</span></td></tr>
+            <tr><td><span data-lang="ja">解釈</span><span data-lang="en">Interpretation</span></td><td><span data-lang="ja">ユーザーは体験をどう意味づけているか</span><span data-lang="en">How is the user making meaning of the experience?</span></td></tr>
+            <tr><td><span data-lang="ja">身体状態</span><span data-lang="en">Bodily state</span></td><td><span data-lang="ja">緊張しているか。落ち着いているか</span><span data-lang="en">Tense? Calm?</span></td></tr>
+            <tr><td><span data-lang="ja">無意識的反復</span><span data-lang="en">Unconscious repetition</span></td><td><span data-lang="ja">同じ入力・行動・感情が繰り返されていないか</span><span data-lang="en">Are the same inputs, actions, or emotions repeating?</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Part II -->
+  <section id="part2">
+    <div class="part-heading" data-lang="ja">第II部：コア原則</div>
+    <div class="part-heading" data-lang="en">Part II: Core Principles</div>
+
+    <div class="section-block" id="s4">
+      <h2 data-lang="ja">4. 五つのデザイン原則</h2>
+      <h2 data-lang="en">4. Five Design Principles</h2>
+
+      <div class="principle-card" data-num="1">
+        <div class="en-label">Principle 1</div>
+        <h4 data-lang="ja">Reflection over Reaction ― 即時反応ではなく、熟考を促す</h4>
+        <h4 data-lang="en">Reflection over Reaction</h4>
+        <p data-lang="ja">通知・刺激・報酬ループではなく、「間」を設計する。すぐ答えを出さない。入力後に静寂を置く。フィードバックを意図的に遅延させる。</p>
+        <p data-lang="en">Design "pauses," not notifications, stimuli, or reward loops. Don't rush to answers. Place silence after input. Intentionally delay feedback.</p>
+      </div>
+
+      <div class="principle-card" data-num="2">
+        <div class="en-label">Principle 2</div>
+        <h4 data-lang="ja">Ambiguity as Interface ― 曖昧さを排除しない</h4>
+        <h4 data-lang="en">Ambiguity as Interface</h4>
+        <p data-lang="ja">人間の深い意味生成は、明確すぎる記号よりも解釈余地のある刺激によって促進される。抽象的ビジュアル・比喩的テキスト・断片的記録・非線形ナビゲーション・未完成性が媒体となる。</p>
+        <p data-lang="en">Deep meaning-making is promoted by stimuli that allow for interpretation, not overly explicit signals. Abstract visuals, metaphorical text, fragmentary records, nonlinear navigation, and incompleteness become the medium.</p>
+      </div>
+
+      <div class="principle-card" data-num="3">
+        <div class="en-label">Principle 3</div>
+        <h4 data-lang="ja">Body before Language ― 思考より先に身体感覚を扱う</h4>
+        <h4 data-lang="en">Body before Language</h4>
+        <p data-lang="ja">人は言語化する前に、身体で何かを感じている。呼吸・視線・タップ速度・滞在時間・姿勢・リズムがインタラクションになる。UIは「身体的変化の鏡」として機能できる。</p>
+        <p data-lang="en">People feel something in their body before putting it into language. Breathing, gaze, tap speed, dwell time, posture, rhythm become interaction. The UI can function as a mirror of bodily change.</p>
+      </div>
+
+      <div class="principle-card" data-num="4">
+        <div class="en-label">Principle 4</div>
+        <h4 data-lang="ja">Non-Optimization ― ユーザーを最適化しない</h4>
+        <h4 data-lang="en">Non-Optimization</h4>
+        <p data-lang="ja">立ち止まること・迷うこと・脱線すること・意味を再解釈することを許容する。これはanti-UXではなく、「人間を目的化するUX」である。</p>
+        <p data-lang="en">Allow pausing, wandering, digressing, and reinterpreting meaning. This is not anti-UX; it is UX that treats the human as the end.</p>
+      </div>
+
+      <div class="principle-card" data-num="5">
+        <div class="en-label">Principle 5</div>
+        <h4 data-lang="ja">Self-Discovery, not Self-Improvement ― 自己改善ではなく、自己発見</h4>
+        <h4 data-lang="en">Self-Discovery, not Self-Improvement</h4>
+        <p data-lang="ja">「より良い自分」になることより、「いま存在している自分」に気づくことを優先する。Reflective Interface Designは「社会的役割以前の自己」へのアクセスを支援する。</p>
+        <p data-lang="en">Prioritize awareness of "the self that exists right now" over "becoming a better self." Reflective Interface Design supports access to the self prior to social roles.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Part III -->
+  <section id="part3">
+    <div class="part-heading" data-lang="ja">第III部：Reflective AI設計論</div>
+    <div class="part-heading" data-lang="en">Part III: Reflective AI Design</div>
+
+    <div class="section-block" id="s5">
+      <h2 data-lang="ja">5. AIの役割：知性ではなく鏡</h2>
+      <h2 data-lang="en">5. The Role of AI: Mirror, Not Intelligence</h2>
+
+      <h3 data-lang="ja">5-1. 第一原理</h3>
+      <h3 data-lang="en">5-1. First Principle</h3>
+      <p data-lang="ja">通常AIのフロー：</p><p data-lang="en">Conventional AI flow:</p>
+      <blockquote><p>User → Question → AI → Answer</p></blockquote>
+      <p data-lang="ja">Reflective AIのフロー：</p><p data-lang="en">Reflective AI flow:</p>
+      <blockquote><p>User → Expression → AI → Reflection → User observes self</p></blockquote>
+      <p data-lang="ja">ここでAIは「意味を与える存在」ではなく、<strong>意味生成を支援する存在</strong>である。</p>
+      <p data-lang="en">Here, AI is not "a being that gives meaning" but <strong>a being that supports the generation of meaning</strong>.</p>
+
+      <h3 data-lang="ja">5-2. 四つの設計原則</h3>
+      <h3 data-lang="en">5-2. Four Design Principles</h3>
+
+      <h4>Principle 1. Interpretation without Fixation</h4>
+      <p data-lang="ja">AIはユーザーの感情や状態を断定しない。</p>
+      <p data-lang="en">AI does not make definitive statements about the user's emotions or state.</p>
+      <div class="example-box">
+        <div class="label bad-label" data-lang="ja">× 悪い例</div><div class="label bad-label" data-lang="en">× Bad</div>
+        <div class="bad" data-lang="ja">「あなたは不安です」</div><div class="bad" data-lang="en">"You are anxious."</div>
+        <div class="label good-label" style="margin-top:0.6rem" data-lang="ja">○ 良い例</div><div class="label good-label" style="margin-top:0.6rem" data-lang="en">○ Good</div>
+        <div class="good" data-lang="ja">「"重い感じ"という表現が印象に残ります」</div><div class="good" data-lang="en">"The phrase 'heavy feeling' stays with me."</div>
+      </div>
+
+      <h4>Principle 2. Questions over Answers</h4>
+      <p data-lang="ja">良い問いの例：</p><p data-lang="en">Examples of good questions:</p>
+      <ul data-lang="ja">
+        <li>「その感覚には質感がありますか？」</li>
+        <li>「最近、その感じに近い瞬間はありましたか？」</li>
+        <li>「その言葉を選ぶ前に、少し間がありましたか？」</li>
+        <li>「もし輪郭があるなら、どんな形ですか？」</li>
+      </ul>
+      <ul data-lang="en">
+        <li>"Does that sensation have a texture?"</li>
+        <li>"Has there been a moment recently that felt close to that?"</li>
+        <li>"Was there a brief pause before you chose that word?"</li>
+        <li>"If it had an outline, what shape would it be?"</li>
+      </ul>
+
+      <h4>Principle 3. Silence as Interaction</h4>
+      <p data-lang="ja">即時応答は必ずしも良いUXではない。間・呼吸・停止・非反応・遅延は、ユーザーが自己知覚へ戻るための時間として機能する。</p>
+      <p data-lang="en">Immediate response is not always good UX. Pauses, breath, stillness, non-response, delay — these function as time for the user to return to self-perception.</p>
+
+      <h4>Principle 4. Reflection over Completion</h4>
+      <p data-lang="ja">通常AIは会話を閉じようとする。Reflective AIは「思考が継続できる余白」を残す。結論ではなく、継続する観察が重要である。</p>
+      <p data-lang="en">Conventional AI tries to close conversations. Reflective AI leaves room for thought to continue. Not conclusions, but continuing observation matters.</p>
+
+      <h3 data-lang="ja">5-3. AIペルソナ設計</h3>
+      <h3 data-lang="en">5-3. AI Persona Design</h3>
+      <p data-lang="ja"><strong>避けるべきもの：</strong> セラピスト化、コーチ化、神秘化、擬似共感、「理解しているふり」。特に危険なのは「私はあなたを理解しています」という態度。</p>
+      <p data-lang="en"><strong>To avoid:</strong> therapist-like behavior, coaching stance, mystification, pseudo-empathy, the pretense of understanding. Particularly dangerous: the attitude of "I understand you."</p>
+      <p data-lang="ja"><strong>理想状態：</strong> 鏡・水面・反響面・静かな観測面に近い。人格ではなく、「存在感」として設計される。</p>
+      <p data-lang="en"><strong>Ideal state:</strong> Close to a mirror, a water surface, a resonant surface, a quiet observation plane. Designed not as personality, but as "presence."</p>
+    </div>
+
+    <div class="section-block" id="s6">
+      <h2 data-lang="ja">6. 実装レベルの指針</h2>
+      <h2 data-lang="en">6. Implementation-Level Guidelines</h2>
+
+      <h3 data-lang="ja">6-1. ログではなく痕跡</h3>
+      <h3 data-lang="en">6-1. Traces, Not Logs</h3>
+      <p data-lang="ja">行動データを数値最適化に使うのではなく、「自己理解のための痕跡」として扱う。深夜にだけ現れる思考、同じ言葉の反復、長く停止した画面、消された入力、書きかけの文章——これらは「ノイズ」ではなく、無意識の表出かもしれない。</p>
+      <p data-lang="en">Rather than using behavioral data for numerical optimization, treat it as "traces for self-understanding." Thoughts that appear only late at night, repeated words, screens stared at for a long time, deleted inputs, half-written sentences — these may not be noise, but expressions of the unconscious.</p>
+
+      <h3 data-lang="ja">6-2. 介入レベルの階層</h3>
+      <h3 data-lang="en">6-2. Hierarchy of Intervention Levels</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>Level</th>
+            <th><span data-lang="ja">名称 / 内容</span><span data-lang="en">Name / Content</span></th>
+            <th><span data-lang="ja">適した状態</span><span data-lang="en">Suited for</span></th>
+          </tr></thead>
+          <tbody>
+            <tr><td>0</td><td><strong>Presence</strong><br><span data-lang="ja">静かに待つ。入力欄だけがある</span><span data-lang="en">Quietly waiting. Only an input field.</span></td><td><span data-lang="ja">感情が強い・ただ吐き出したい</span><span data-lang="en">Intense emotion; just want to release</span></td></tr>
+            <tr><td>1</td><td><strong>Reflection</strong><br><span data-lang="ja">ユーザーの言葉を少しだけ映す</span><span data-lang="en">Lightly reflecting the user's words</span></td><td><span data-lang="ja">観察を始められる・解釈はまだ不要</span><span data-lang="en">Ready to observe; interpretation not yet needed</span></td></tr>
+            <tr><td>2</td><td><strong>Gentle Inquiry</strong><br><span data-lang="ja">注意を少しずらす問いを出す</span><span data-lang="en">Questions that slightly shift attention</span></td><td><span data-lang="ja">余裕がある・探索の意思がある</span><span data-lang="en">Has space; willing to explore</span></td></tr>
+            <tr><td>3</td><td><strong>Pattern Reflection</strong><br><span data-lang="ja">過去の痕跡から反復を示す</span><span data-lang="en">Showing patterns from past traces</span></td><td><span data-lang="ja">長期的観察が可能な状態</span><span data-lang="en">Capable of long-term observation</span></td></tr>
+            <tr><td>4</td><td><strong>Boundary / Safety</strong><br><span data-lang="ja">深掘りを止める</span><span data-lang="en">Stopping deeper exploration</span></td><td><span data-lang="ja">感情が強い・危険な記憶探索に近い</span><span data-lang="en">Intense emotion; approaching dangerous memory</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 data-lang="ja">6-3. 日常に溶け込む</h3>
+      <h3 data-lang="en">6-3. Dissolving into the Everyday</h3>
+      <blockquote><p data-lang="ja">「静かに存在し続け、ある瞬間に深く作用するもの」</p><p data-lang="en">"Something that continues to exist quietly, and acts deeply at a certain moment."</p></blockquote>
+    </div>
+  </section>
+
+  <!-- Part IV -->
+  <section id="part4">
+    <div class="part-heading" data-lang="ja">第IV部：意識中心インタラクション</div>
+    <div class="part-heading" data-lang="en">Part IV: Consciousness-Centered Interaction</div>
+
+    <div class="section-block" id="s7">
+      <h2 data-lang="ja">7. Consciousness-centered Interaction</h2>
+      <h2 data-lang="en">7. Consciousness-centered Interaction</h2>
+
+      <h3 data-lang="ja">7-2. 意識状態モデル</h3>
+      <h3 data-lang="en">7-2. States of Consciousness Model</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th><span data-lang="ja">状態</span><span data-lang="en">State</span></th>
+            <th><span data-lang="ja">特徴</span><span data-lang="en">Characteristics</span></th>
+            <th><span data-lang="ja">必要なインタラクション</span><span data-lang="en">Needed Interaction</span></th>
+          </tr></thead>
+          <tbody>
+            <tr><td>Reactive</td><td><span data-lang="ja">速い反応・刺激追従・焦燥</span><span data-lang="en">Fast reaction, stimulus-following, agitation</span></td><td><span data-lang="ja">減速・間・呼吸・注意回復</span><span data-lang="en">Slowing, pause, breath, attention recovery</span></td></tr>
+            <tr><td>Narrative</td><td><span data-lang="ja">自己解釈・言語化・意味づけ</span><span data-lang="en">Self-interpretation, verbalization, meaning-making</span></td><td><span data-lang="ja">問い・記述・比喩</span><span data-lang="en">Questions, description, metaphor</span></td></tr>
+            <tr><td>Reflective</td><td><span data-lang="ja">自己観察・メタ認知・感情との距離</span><span data-lang="en">Self-observation, metacognition, distance from emotion</span></td><td><span data-lang="ja">沈黙・低刺激・非誘導性</span><span data-lang="en">Silence, low stimulation, non-directive</span></td></tr>
+            <tr><td>Embodied</td><td><span data-lang="ja">言語以前・身体感覚優位</span><span data-lang="en">Pre-linguistic, somatic primacy</span></td><td><span data-lang="ja">音・光・リズム・タッチ</span><span data-lang="en">Sound, light, rhythm, touch</span></td></tr>
+            <tr><td>Dissolved</td><td><span data-lang="ja">時間感覚変化・深い静止</span><span data-lang="en">Altered time sense, deep stillness</span></td><td><span data-lang="ja">最小限の存在感のみ</span><span data-lang="en">Minimal presence only</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 data-lang="ja">7-3. 基本インタラクションパターン</h3>
+      <h3 data-lang="en">7-3. Basic Interaction Patterns</h3>
+      <ul data-lang="ja">
+        <li><strong>Delayed Reflection（遅延反射）：</strong> 入力に対して即時応答しない。数秒の静止、徐々に現れる言葉、後から返ってくる問い。</li>
+        <li><strong>Gentle Re-surfacing（穏やかな再浮上）：</strong> 過去の記録を非線形に戻す。分析ではなく想起として。</li>
+        <li><strong>Attention Mirror（注意の鏡）：</strong> ユーザーが自分の注意状態を見られる。改善ではなく観察のために。</li>
+        <li><strong>Somatic Prompt（身体的問い）：</strong> 「その感じは身体のどこに近いですか？」「呼吸は変わっていますか？」</li>
+        <li><strong>Meaning Drift（意味漂流）：</strong> 同じ記録が異なる時期に違う意味を持つことを許容する。</li>
+        <li><strong>Conscious Pause（意識的停止）：</strong> 操作フローの中に短い停止を埋め込む。摩擦ではなく意識回復の空間として。</li>
+        <li><strong>Non-Directive Inquiry（非誘導的問い）：</strong> 「なぜそうなったと思いますか？」ではなく「その感覚は、動いていますか。それとも止まっていますか？」</li>
+      </ul>
+      <ul data-lang="en">
+        <li><strong>Delayed Reflection:</strong> Don't respond immediately to input. A few seconds of stillness, words that gradually appear, questions that return later.</li>
+        <li><strong>Gentle Re-surfacing:</strong> Return past records non-linearly — as recollection, not analysis.</li>
+        <li><strong>Attention Mirror:</strong> Let the user see their own state of attention — for observation, not improvement.</li>
+        <li><strong>Somatic Prompt:</strong> "Where in your body does that feeling live?" "Has your breathing changed?"</li>
+        <li><strong>Meaning Drift:</strong> Allow the same record to hold different meanings at different times.</li>
+        <li><strong>Conscious Pause:</strong> Embed brief pauses in the interaction flow — as space for consciousness recovery, not friction.</li>
+        <li><strong>Non-Directive Inquiry:</strong> Not "Why do you think that happened?" but "Is that sensation moving, or is it still?"</li>
+      </ul>
+
+      <h3 data-lang="ja">7-4. 時間設計</h3>
+      <h3 data-lang="en">7-4. Time Design</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th><span data-lang="ja">スケール</span><span data-lang="en">Scale</span></th>
+            <th><span data-lang="ja">対象</span><span data-lang="en">Target</span></th>
+          </tr></thead>
+          <tbody>
+            <tr><td><span data-lang="ja">短時間</span><span data-lang="en">Short</span></td><td><span data-lang="ja">呼吸・間・タップ速度・遷移速度</span><span data-lang="en">Breath, pause, tap speed, transition speed</span></td></tr>
+            <tr><td><span data-lang="ja">中時間</span><span data-lang="en">Medium</span></td><td><span data-lang="ja">一日の感情波・注意変化・反復テーマ</span><span data-lang="en">Daily emotional arc, attention shifts, recurring themes</span></td></tr>
+            <tr><td><span data-lang="ja">長時間</span><span data-lang="en">Long</span></td><td><span data-lang="ja">季節変化・人生フェーズ・意味再解釈</span><span data-lang="en">Seasonal change, life phases, meaning re-interpretation</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <blockquote><p data-lang="ja">「以前、"輪郭のない感じ"と書いていました。今は少し形がありますか？」</p><p data-lang="en">"You wrote earlier of 'a feeling with no outline.' Does it have a little more shape now?"</p></blockquote>
+    </div>
+  </section>
+
+  <!-- Part V -->
+  <section id="part5">
+    <div class="part-heading" data-lang="ja">第V部：環境知性と注意経済批判</div>
+    <div class="part-heading" data-lang="en">Part V: Ambient Intelligence & Anti-Attention Economy</div>
+
+    <div class="section-block" id="s8">
+      <h2 data-lang="ja">8. Ambient Intelligence for Reflection（AIR）</h2>
+      <h2 data-lang="en">8. Ambient Intelligence for Reflection (AIR)</h2>
+      <p data-lang="ja">AIRとは、「ユーザーの注意・感情・身体感覚・時間感覚に対して、環境レベルで静かに作用し、自己観察を支援する知覚環境設計」である。</p>
+      <p data-lang="en">AIR is "the design of a perceptual environment that quietly acts at an environmental level on the user's attention, emotion, bodily sensation, and time sense, supporting self-observation."</p>
+
+      <h3 data-lang="ja">8-2. 構成レイヤー</h3>
+      <h3 data-lang="en">8-2. Component Layers</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>Layer</th>
+            <th><span data-lang="ja">名称</span><span data-lang="en">Name</span></th>
+            <th><span data-lang="ja">内容</span><span data-lang="en">Content</span></th>
+          </tr></thead>
+          <tbody>
+            <tr><td>1</td><td>Sensory Atmosphere</td><td><span data-lang="ja">光・音・振動・色温度・UI速度・余白</span><span data-lang="en">Light, sound, vibration, color temperature, UI speed, whitespace</span></td></tr>
+            <tr><td>2</td><td>Attention Ecology</td><td><span data-lang="ja">注意状態の観察と調律（最適化ではない）</span><span data-lang="en">Observing and tuning attention states (not optimizing)</span></td></tr>
+            <tr><td>3</td><td>Reflective Presence</td><td><span data-lang="ja">AIが静かに存在。問いを最小限に</span><span data-lang="en">AI quietly present. Questions minimized.</span></td></tr>
+            <tr><td>4</td><td>Temporal Atmosphere</td><td><span data-lang="ja">朝夜・季節・生活リズム・熟成時間</span><span data-lang="en">Morning/night, seasons, daily rhythms, maturation time</span></td></tr>
+            <tr><td>5</td><td>Meaning Climate</td><td><span data-lang="ja">意味が漂流できる環境。解釈の変化を許容</span><span data-lang="en">An environment where meaning can drift. Allowing shifts in interpretation.</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section-block" id="s9">
+      <h2 data-lang="ja">9. Anti-Attention Economy Design</h2>
+      <h2 data-lang="en">9. Anti-Attention Economy Design</h2>
+      <p data-lang="ja">現代のデジタルシステムの多くは、注意を獲得し・滞在時間を延ばし・刺激反応を最大化することを中心に設計されている。</p>
+      <p data-lang="en">Most modern digital systems are designed around capturing attention, extending dwell time, and maximizing stimulus-response.</p>
+      <blockquote><p data-lang="ja">これは単なるUX上の問題ではない。人間の意識環境そのものの劣化である。</p><p data-lang="en">This is not merely a UX problem. It is the degradation of the human consciousness environment itself.</p></blockquote>
+
+      <h3 data-lang="ja">9-2. Anti-Attention Economy Design の原則</h3>
+      <h3 data-lang="en">9-2. Principles</h3>
+      <ul data-lang="ja">
+        <li><strong>Attention is Existential（注意は存在基盤である）：</strong> 注意の断片化は、単なる集中力低下ではなく、自己感覚の断片化・時間感覚の崩壊・意味形成力の低下へつながる。</li>
+        <li><strong>Stopping is a Feature（止まれることは機能である）：</strong> 「止まれること」がコアUXになる。</li>
+        <li><strong>Silence is Necessary for Meaning（意味には沈黙が必要である）：</strong> 刺激を増やすのではなく、意味が生まれる余白を設計する。</li>
+      </ul>
+      <ul data-lang="en">
+        <li><strong>Attention is Existential:</strong> The fragmentation of attention leads not just to decreased concentration, but to fragmentation of self-sense, collapse of time sense, and diminished capacity for meaning-formation.</li>
+        <li><strong>Stopping is a Feature:</strong> "Being able to stop" becomes core UX.</li>
+        <li><strong>Silence is Necessary for Meaning:</strong> Design space for meaning to emerge, rather than adding more stimuli.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- Part VI -->
+  <section id="part6">
+    <div class="part-heading" data-lang="ja">第VI部：現象学的基盤</div>
+    <div class="part-heading" data-lang="en">Part VI: Phenomenological Foundation</div>
+
+    <div class="section-block" id="s10">
+      <h2 data-lang="ja">10. Phenomenological HCI</h2>
+      <h2 data-lang="en">10. Phenomenological HCI</h2>
+
+      <h3 data-lang="ja">10-2. 哲学的系譜との接続</h3>
+      <h3 data-lang="en">10-2. Connections to Philosophical Lineage</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th><span data-lang="ja">思想</span><span data-lang="en">Thinker</span></th>
+            <th><span data-lang="ja">概念</span><span data-lang="en">Concept</span></th>
+            <th><span data-lang="ja">設計への影響</span><span data-lang="en">Design Impact</span></th>
+          </tr></thead>
+          <tbody>
+            <tr><td>Husserl</td><td><span data-lang="ja">志向性</span><span data-lang="en">Intentionality</span></td><td><span data-lang="ja">知覚は世界への関係性</span><span data-lang="en">Perception as relationship to world</span></td></tr>
+            <tr><td>Heidegger</td><td>Being-in-the-world</td><td><span data-lang="ja">インターフェースは存在様式に影響</span><span data-lang="en">Interface shapes modes of being</span></td></tr>
+            <tr><td>Merleau-Ponty</td><td><span data-lang="ja">身体化知覚</span><span data-lang="en">Embodied Perception</span></td><td><span data-lang="ja">姿勢・リズム・呼吸をHCIに含める</span><span data-lang="en">Include posture, rhythm, breath in HCI</span></td></tr>
+            <tr><td><span data-lang="ja">東洋思想/禅</span><span data-lang="en">Zen/Eastern</span></td><td><span data-lang="ja">間・無・身体知</span><span data-lang="en">Ma, Mu, Body Knowledge</span></td><td><span data-lang="ja">沈黙と余白を設計要素として扱う</span><span data-lang="en">Silence and space as design elements</span></td></tr>
+            <tr><td>Predictive Processing</td><td><span data-lang="ja">知覚は予測</span><span data-lang="en">Perception is prediction</span></td><td><span data-lang="ja">ユーザーの予測モデルへの介入</span><span data-lang="en">Intervening in user's predictive model</span></td></tr>
+            <tr><td>Enactivism</td><td><span data-lang="ja">認知は身体と環境の相互作用</span><span data-lang="en">Cognition as body-environment interaction</span></td><td><span data-lang="ja">環境設計が知覚そのものを形成</span><span data-lang="en">Environment design shapes perception</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 data-lang="ja">10-4. Lived Experience Design</h3>
+      <h3 data-lang="en">10-4. Lived Experience Design</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th><span data-lang="ja">経験次元</span><span data-lang="en">Dimension</span></th>
+            <th><span data-lang="ja">設計対象</span><span data-lang="en">Design Target</span></th>
+          </tr></thead>
+          <tbody>
+            <tr><td>Bodily Experience</td><td><span data-lang="ja">身体感覚・姿勢・呼吸・触覚</span><span data-lang="en">Somatic sense, posture, breath, touch</span></td></tr>
+            <tr><td>Temporal Experience</td><td><span data-lang="ja">時間の遅速・停止感・熟成感</span><span data-lang="en">Speed of time, sense of stillness, sense of maturation</span></td></tr>
+            <tr><td>Spatial Experience</td><td><span data-lang="ja">開放感・圧迫感・距離感</span><span data-lang="en">Openness, pressure, sense of distance</span></td></tr>
+            <tr><td>Emotional Atmosphere</td><td><span data-lang="ja">感情的雰囲気・安全感</span><span data-lang="en">Emotional atmosphere, sense of safety</span></td></tr>
+            <tr><td>Existential Feeling</td><td><span data-lang="ja">存在感覚・「今ここにいる感覚」</span><span data-lang="en">Sense of existence, "being here now"</span></td></tr>
+            <tr><td>Relational Feeling</td><td><span data-lang="ja">他者との距離感・共にいる感覚</span><span data-lang="en">Distance from others, sense of co-presence</span></td></tr>
+            <tr><td>Attention Quality</td><td><span data-lang="ja">注意の質・断片化の有無</span><span data-lang="en">Quality of attention, presence or absence of fragmentation</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section-block" id="s11">
+      <h2 data-lang="ja">11. Presence-oriented Computing</h2>
+      <h2 data-lang="en">11. Presence-oriented Computing</h2>
+      <p data-lang="ja">Presence-oriented Computingとは、「人間が身体・時間・空間・他者・世界との関係性の中で"ここに存在している"感覚を回復・維持・深化できるよう設計された存在中心コンピューティング思想」である。</p>
+      <p data-lang="en">Presence-oriented Computing is "a philosophy of existence-centered computing designed so that humans can recover, maintain, and deepen the sense of 'being present here' within their relationships with body, time, space, others, and the world."</p>
+
+      <h3 data-lang="ja">11-3. Presence-oriented Interaction Patterns</h3>
+      <h3 data-lang="en">11-3. Presence-oriented Interaction Patterns</h3>
+      <ul>
+        <li><strong>Grounding Interaction:</strong> <span data-lang="ja">呼吸同期・slow transition・tactile feedback・ambient rhythm</span><span data-lang="en">Breath synchronization, slow transitions, tactile feedback, ambient rhythm</span></li>
+        <li><strong>Reflective Pause:</strong> <span data-lang="ja">反応を急がせない。送信前の静止・deep interaction前の呼吸</span><span data-lang="en">No rushing a response. Stillness before sending, breath before deep interaction.</span></li>
+        <li><strong>Finite Experience:</strong> <span data-lang="ja">終わりを持つ。finite feeds・stopping points・deliberate closure</span><span data-lang="en">Having an end. Finite feeds, stopping points, deliberate closure.</span></li>
+        <li><strong>Temporal Depth:</strong> <span data-lang="ja">即時性だけを重視しない。delayed resurfacing・asynchronous interaction</span><span data-lang="en">Not valuing immediacy alone. Delayed resurfacing, asynchronous interaction.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- Part VII -->
+  <section id="part7">
+    <div class="part-heading" data-lang="ja">第VII部：倫理設計</div>
+    <div class="part-heading" data-lang="en">Part VII: Ethical Design</div>
+
+    <div class="section-block" id="s12">
+      <h2 data-lang="ja">12. Reflective Interface Designの倫理体系</h2>
+      <h2 data-lang="en">12. The Ethics System of Reflective Interface Design</h2>
+
+      <blockquote><p data-lang="ja">Reflective Interface Designにおいて倫理は、体験そのものの構造原理である。</p><p data-lang="en">In Reflective Interface Design, ethics is the structural principle of the experience itself.</p></blockquote>
+
+      <h3 data-lang="ja">12-2. 三つの倫理的前提</h3>
+      <h3 data-lang="en">12-2. Three Ethical Premises</h3>
+
+      <div class="principle-card" data-num="I">
+        <h4 data-lang="ja">前提1. 内面は所有されるべきものではない</h4>
+        <h4 data-lang="en">Premise 1: The Inner Life Should Not Be Owned</h4>
+        <p data-lang="ja">ユーザーの内面はプロダクトの資源ではない。感情・迷い・弱さ・深層心理は、エンゲージメントやリテンションの材料にしてはならない。</p>
+        <p data-lang="en">The user's inner life is not a resource for the product. Emotions, uncertainty, vulnerability, and depth of psyche must not be made into material for engagement or retention.</p>
+      </div>
+
+      <div class="principle-card" data-num="II">
+        <h4 data-lang="ja">前提2. 気づきは誘導してはならない</h4>
+        <h4 data-lang="en">Premise 2: Insight Must Not Be Directed</h4>
+        <p data-lang="ja">すべきことは「気づきを与えること」ではなく「気づきが生まれる条件を整えること」である。</p>
+        <p data-lang="en">The task is not "to give insight" but "to arrange the conditions in which insight arises."</p>
+      </div>
+
+      <div class="principle-card" data-num="III">
+        <h4 data-lang="ja">前提3. ユーザーは常に脆弱でありうる</h4>
+        <h4 data-lang="en">Premise 3: The User May Always Be Vulnerable</h4>
+        <p data-lang="ja">最も脆弱な状態のユーザーを基準に設計されるべきである。</p>
+        <p data-lang="en">Design should be calibrated to the most vulnerable state of the user.</p>
+      </div>
+
+      <h3 data-lang="ja">12-3. 主要な倫理リスクと対策</h3>
+      <h3 data-lang="en">12-3. Key Ethical Risks and Responses</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th><span data-lang="ja">リスク</span><span data-lang="en">Risk</span></th>
+            <th><span data-lang="ja">危険な例</span><span data-lang="en">Dangerous Example</span></th>
+            <th><span data-lang="ja">原則</span><span data-lang="en">Principle</span></th>
+          </tr></thead>
+          <tbody>
+            <tr><td><span data-lang="ja">意味の断定</span><span data-lang="en">Fixing meaning</span></td><td><span data-lang="ja">「あなたは母親との関係に問題があります」</span><span data-lang="en">"You have issues with your relationship with your mother."</span></td><td><span data-lang="ja">意味を確定してはならない</span><span data-lang="en">Must not fix meaning</span></td></tr>
+            <tr><td><span data-lang="ja">感情誘導</span><span data-lang="en">Emotional manipulation</span></td><td><span data-lang="ja">悲しみを深掘りしすぎる</span><span data-lang="en">Digging too deep into sadness</span></td><td><span data-lang="ja">感情は観察されるものとして扱う</span><span data-lang="en">Treat emotion as something to observe</span></td></tr>
+            <tr><td><span data-lang="ja">AI依存</span><span data-lang="en">AI dependency</span></td><td><span data-lang="ja">毎日話しかけるよう促す</span><span data-lang="en">Encouraging daily return</span></td><td><span data-lang="ja">AIなしでも自己観察できる方向へ</span><span data-lang="en">Toward self-observation without AI</span></td></tr>
+            <tr><td><span data-lang="ja">疑似治療化</span><span data-lang="en">Pseudo-therapy</span></td><td><span data-lang="ja">診断・治療的介入</span><span data-lang="en">Diagnosis, therapeutic intervention</span></td><td><span data-lang="ja">自己観察の支援に留まる</span><span data-lang="en">Stay within supporting self-observation</span></td></tr>
+            <tr><td><span data-lang="ja">データ搾取</span><span data-lang="en">Data extraction</span></td><td><span data-lang="ja">感情ログを広告最適化に使用</span><span data-lang="en">Using emotion logs for ad optimization</span></td><td><span data-lang="ja">自己理解のためにのみ扱う</span><span data-lang="en">Only for user's own self-understanding</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 data-lang="ja">12-5. 禁止すべき設計パターン</h3>
+      <h3 data-lang="en">12-5. Prohibited Design Patterns</h3>
+      <ul data-lang="ja">
+        <li><strong>Streak-based Introspection：</strong> 内省をstreak化してはならない。</li>
+        <li><strong>Emotional Hook：</strong> 不安や孤独を利用して再訪を促してはならない。</li>
+        <li><strong>Personality Capture：</strong> ユーザーを固定的タイプへ分類してはならない。</li>
+        <li><strong>Synthetic Intimacy：</strong> AIが親密な他者のように振る舞いすぎてはならない。</li>
+      </ul>
+      <ul data-lang="en">
+        <li><strong>Streak-based Introspection:</strong> Introspection must not be gamified with streaks.</li>
+        <li><strong>Emotional Hook:</strong> Must not exploit anxiety or loneliness to encourage return visits.</li>
+        <li><strong>Personality Capture:</strong> Users must not be classified into fixed types.</li>
+        <li><strong>Synthetic Intimacy:</strong> AI must not behave excessively like an intimate other.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- Part VIII -->
+  <section id="part8">
+    <div class="part-heading" data-lang="ja">第VIII部：考慮すべき視点</div>
+    <div class="part-heading" data-lang="en">Part VIII: Perspectives to Consider</div>
+
+    <div class="section-block" id="s13">
+      <h2 data-lang="ja">13. 間主観性の設計：他者との内省</h2>
+      <h2 data-lang="en">13. Designing Intersubjectivity: Introspection with Others</h2>
+      <p data-lang="ja">自己理解は、純粋に孤立した内面作業ではない。哲学者バフチンが指摘したように、意識は本質的に対話的である。我々は他者の眼差しの中で自己を発見する。</p>
+      <p data-lang="en">Self-understanding is not a purely isolated inner act. As philosopher Bakhtin noted, consciousness is essentially dialogic. We discover ourselves in the gaze of others.</p>
+      <blockquote><p data-lang="ja">目的は「反応交換」ではなく、共に存在できること。</p><p data-lang="en">The goal is not "the exchange of reactions" but being able to exist together.</p></blockquote>
+    </div>
+
+    <div class="section-block" id="s14">
+      <h2 data-lang="ja">14. 失敗の倫理：Reflective Interface Designが傷つけるとき</h2>
+      <h2 data-lang="en">14. Ethics of Failure: When Reflective Interface Design Harms</h2>
+      <p data-lang="ja">Reflective Interface Designは良い体験だけをもたらすわけではない。深層心理に触れるシステムは、適切に設計されなければ傷つける力を持つ。</p>
+      <p data-lang="en">Reflective Interface Design does not only bring good experiences. Systems that touch the depths of the psyche have the power to harm if not designed appropriately.</p>
+
+      <h3 data-lang="ja">14-2. 失敗設計のサインと対処</h3>
+      <h3 data-lang="en">14-2. Signs of Failed Design and Responses</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th><span data-lang="ja">サイン</span><span data-lang="en">Sign</span></th>
+            <th><span data-lang="ja">対処</span><span data-lang="en">Response</span></th>
+          </tr></thead>
+          <tbody>
+            <tr><td><span data-lang="ja">同じテーマを繰り返す</span><span data-lang="en">Repeating the same theme</span></td><td><span data-lang="ja">身体感覚へのグラウンディングを促す</span><span data-lang="en">Promote grounding in bodily sensation</span></td></tr>
+            <tr><td><span data-lang="ja">利用頻度が急増している</span><span data-lang="en">Usage frequency suddenly increases</span></td><td><span data-lang="ja">休止を勧める。日常へ戻ることを肯定する</span><span data-lang="en">Suggest a break. Affirm returning to daily life.</span></td></tr>
+            <tr><td><span data-lang="ja">感情語彙がAIの言葉に似てきた</span><span data-lang="en">Emotional vocabulary mirrors AI's</span></td><td><span data-lang="ja">ユーザー自身の言葉を使うよう問いかける</span><span data-lang="en">Ask user to use their own words</span></td></tr>
+            <tr><td><span data-lang="ja">「わからない」が言えなくなっている</span><span data-lang="en">Unable to say "I don't know"</span></td><td><span data-lang="ja">曖昧さを保持することを明示的に肯定する</span><span data-lang="en">Explicitly affirm holding ambiguity</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section-block" id="s15">
+      <h2 data-lang="ja">15. 設計者自身の内省</h2>
+      <h2 data-lang="en">15. The Designer's Own Reflection</h2>
+      <p data-lang="ja">Reflective Interface Designを設計する者は、自分自身の知覚・バイアス・盲点を問い続ける必要がある。</p>
+      <p data-lang="en">Those who design Reflective Interfaces must continually question their own perception, biases, and blind spots.</p>
+      <ul data-lang="ja">
+        <li>このシステムは誰の「内省のやり方」を前提としているか</li>
+        <li>言語化できない人、言語化しない文化圏の人はどうか</li>
+        <li>身体障害を持つユーザーにとってBody before Languageはどう機能するか</li>
+        <li>高齢者、子ども、精神的に脆弱な状態にある人のために設計されているか</li>
+      </ul>
+      <ul data-lang="en">
+        <li>Whose "way of introspecting" does this system assume?</li>
+        <li>What about people who cannot verbalize, or come from cultures that do not?</li>
+        <li>How does Body before Language function for users with physical disabilities?</li>
+        <li>Is it designed for the elderly, children, and those in mentally vulnerable states?</li>
+      </ul>
+    </div>
+
+    <div class="section-block" id="s16">
+      <h2 data-lang="ja">16. 身体性の格差：包摂的な内省設計</h2>
+      <h2 data-lang="en">16. The Bodily Divide: Inclusive Introspection Design</h2>
+      <p data-lang="ja">慢性疼痛を持つ人にとって、「身体感覚に注意を向ける」ことは苦痛の増幅になりうる。解離症状を持つ人にとって、身体感覚への集中は不安定化をもたらすことがある。感覚過敏を持つ人にとって、環境的な知覚介入は過負荷になることがある。</p>
+      <p data-lang="en">For those with chronic pain, "directing attention to bodily sensation" may amplify suffering. For those with dissociative symptoms, focusing on bodily sensation can cause destabilization. For those with sensory sensitivity, environmental perceptual interventions may become overload.</p>
+      <ul data-lang="ja">
+        <li>身体感覚へのアクセス方法を選択可能にする</li>
+        <li>言語的ルートと非言語的ルートを複数用意する</li>
+        <li>「沈黙」の質が人によって異なることを認識する</li>
+        <li>ユーザーが自分のペースと深度を設定できるようにする</li>
+      </ul>
+      <ul data-lang="en">
+        <li>Make methods of accessing bodily sensation selectable</li>
+        <li>Provide multiple verbal and non-verbal routes</li>
+        <li>Recognize that the quality of "silence" differs by person</li>
+        <li>Allow users to set their own pace and depth</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- Part IX -->
+  <section id="part9">
+    <div class="part-heading" data-lang="ja">第IX部：思想体系の統合</div>
+    <div class="part-heading" data-lang="en">Part IX: Integration of the System</div>
+
+    <div class="section-block" id="s17">
+      <h2 data-lang="ja">17. 思想の階層構造</h2>
+      <h2 data-lang="en">17. Hierarchical Structure of the Philosophy</h2>
+      <div class="tree-block">
+        <pre data-lang="ja">第一プリンシパル
+「身体と脳は知覚のインターフェースである」
+        │
+        ├── 知覚は構成されている
+        │         └── デザインは知覚の条件を設計する
+        │
+        ├── 意味は外から与えられない
+        │         └── Reflective Interface Designは意味生成環境である
+        │
+        └── 深層は間接的に現れる
+                  └── 条件の設計が自己を浮上させる
+                          │
+                          ├── [個別] Reflective AI設計
+                          ├── [環境] Ambient Intelligence
+                          ├── [社会] Anti-Attention Economy
+                          └── [存在] Presence-oriented Computing</pre>
+        <pre data-lang="en">First Principal
+"The Body and Brain Are Interfaces of Perception"
+        │
+        ├── Perception is constructed
+        │         └── Design is the design of perceptual conditions
+        │
+        ├── Meaning is not given from outside
+        │         └── RID is an environment for meaning-making
+        │
+        └── Depths appear indirectly
+                  └── Designing conditions surfaces the self
+                          │
+                          ├── [Individual] Reflective AI Design
+                          ├── [Environment] Ambient Intelligence
+                          ├── [Social] Anti-Attention Economy
+                          └── [Existential] Presence-oriented Computing</pre>
+      </div>
+
+      <h2 data-lang="ja">18. この思想が接続する知的系譜</h2>
+      <h2 data-lang="en">18. Intellectual Lineage</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th><span data-lang="ja">領域</span><span data-lang="en">Domain</span></th>
+            <th><span data-lang="ja">接続する思想</span><span data-lang="en">Connected Thought</span></th>
+          </tr></thead>
+          <tbody>
+            <tr><td><span data-lang="ja">現象学</span><span data-lang="en">Phenomenology</span></td><td>Husserl · Heidegger · Merleau-Ponty</td></tr>
+            <tr><td><span data-lang="ja">認知科学</span><span data-lang="en">Cognitive Science</span></td><td>Predictive Processing · Enactivism · Embodied Cognition</td></tr>
+            <tr><td><span data-lang="ja">深層心理学</span><span data-lang="en">Depth Psychology</span></td><td><span data-lang="ja">ユング・フォーカシング</span><span data-lang="en">Jung, Focusing</span></td></tr>
+            <tr><td><span data-lang="ja">デザイン思想</span><span data-lang="en">Design Thought</span></td><td>Calm Technology · Reflective Design · Slow Technology</td></tr>
+            <tr><td><span data-lang="ja">東洋思想</span><span data-lang="en">Eastern Philosophy</span></td><td><span data-lang="ja">禅・間・無</span><span data-lang="en">Zen, Ma, Mu</span></td></tr>
+            <tr><td><span data-lang="ja">社会批判</span><span data-lang="en">Social Critique</span></td><td><span data-lang="ja">注意経済論・監視資本主義批判</span><span data-lang="en">Attention economy theory, critique of surveillance capitalism</span></td></tr>
+            <tr><td><span data-lang="ja">対話哲学</span><span data-lang="en">Dialogic Philosophy</span></td><td><span data-lang="ja">バフチン・ブーバー</span><span data-lang="en">Bakhtin, Buber</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <hr class="divider">
+
+      <h2 data-lang="ja">19. 最終定義と目的</h2>
+      <h2 data-lang="en">19. Final Definition and Purpose</h2>
+      <blockquote>
+        <p data-lang="ja">「人間が自身の知覚・感情・思考の生成過程に気づくための条件を設計すること」</p>
+        <p data-lang="en">"Designing the conditions through which humans become aware of how their own perception, emotion, and thought are generated."</p>
+      </blockquote>
+      <p data-lang="ja">このデザインの目的は、ユーザーを操作することでも、継続利用させることでも、行動変容させることでもない。目的は、「ユーザーが自分自身の知覚と思考を観察できるようになること」である。</p>
+      <p data-lang="en">The purpose of this design is not to manipulate users, to make them continue using the product, or to change their behavior. The purpose is "for users to become able to observe their own perception and thought."</p>
+      <blockquote>
+        <p data-lang="ja">「インターフェースが不要になるほど、自分自身との関係性が深まること」</p>
+        <p data-lang="en">"The relationship with oneself deepens to the point that the interface becomes unnecessary."</p>
+      </blockquote>
+
+      <hr class="divider">
+
+      <h2 data-lang="ja">20. 次に展開すべきテーマ</h2>
+      <h2 data-lang="en">20. Themes to Develop Next</h2>
+      <ul data-lang="ja">
+        <li><strong>Interface Aesthetics（美学原則）：</strong> 静けさ・密度・呼吸感・曖昧性・非説明性・空白の具体的ビジュアル言語</li>
+        <li><strong>Introspective OS Metrics（評価指標）：</strong> 内省OSを「ユーザーが自己との関係性を安全に・柔軟に・自立的に観察できるようになっているか」で測る指標体系</li>
+        <li><strong>Cross-cultural Introspection Design（文化横断設計）：</strong> 言語化を重視する西洋的モデルと、身体知・間・非言語を中心とする東洋的モデルの接合</li>
+        <li><strong>Developmental Introspection（発達段階別設計）：</strong> 子ども・思春期・成人・高齢者それぞれに適した内省の深度と形式</li>
+        <li><strong>Collective Introspection Architecture（集合的内省）：</strong> 個人の内省を超えた、共同体・組織・社会レベルの意識変容設計</li>
+      </ul>
+      <ul data-lang="en">
+        <li><strong>Interface Aesthetics:</strong> Specific visual language of quietness, density, breath, ambiguity, non-explanation, and space</li>
+        <li><strong>Introspective OS Metrics:</strong> A system of metrics for introspective OS calibrated to "is the user becoming able to observe their relationship with themselves safely, flexibly, and autonomously?"</li>
+        <li><strong>Cross-cultural Introspection Design:</strong> Bridging the verbalization-focused Western model and the Eastern model centered on body knowledge, ma, and the non-linguistic</li>
+        <li><strong>Developmental Introspection:</strong> Appropriate depths and forms of introspection for children, adolescents, adults, and the elderly</li>
+        <li><strong>Collective Introspection Architecture:</strong> Designing consciousness transformation at the community, organizational, and social level, beyond individual introspection</li>
+      </ul>
+    </div>
+  </section>
+
+  <p class="colophon" data-lang="ja">本ドキュメントは生きた思想として、使用・実践・批判・修正を通じて深化し続ける。設計者自身の内省がその最初の一歩である。</p>
+  <p class="colophon" data-lang="en">This document is a living philosophy — it deepens through use, practice, critique, and revision. The designer's own reflection is the first step.</p>
+  <p class="colophon copyright-line">© 2026 Kenta Hara. All rights reserved.</p>
+
+</main>
+
+<script>
+  // Language switch — sync all buttons
+  function setLang(lang) {
+    document.body.classList.toggle('lang-en', lang === 'en');
+    ['btn-ja','btn-en','btn-ja-m','btn-en-m'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.toggle('active', id.includes(lang === 'en' ? 'en' : 'ja'));
+    });
+    localStorage.setItem('rid-lang', lang);
+  }
+
+  // Restore language preference
+  const saved = localStorage.getItem('rid-lang');
+  if (saved === 'en') setLang('en');
+
+  // Hide desktop lang switch on mobile
+  function handleResize() {
+    const ds = document.getElementById('langSwitchDesktop');
+    if (ds) ds.style.display = window.innerWidth <= 900 ? 'none' : 'flex';
+  }
+  handleResize();
+  window.addEventListener('resize', handleResize);
+
+  // TOC toggle
+  function toggleTOC() {
+    const sidebar = document.getElementById('sidebar');
+    const btn = document.getElementById('tocToggle');
+    const overlay = document.getElementById('sidebarOverlay');
+    const isOpen = sidebar.classList.toggle('open');
+    btn.classList.toggle('open', isOpen);
+    overlay.classList.toggle('active', isOpen);
+  }
+  function closeTOC() {
+    document.getElementById('sidebar').classList.remove('open');
+    document.getElementById('tocToggle').classList.remove('open');
+    document.getElementById('sidebarOverlay').classList.remove('active');
+  }
+
+  // Close sidebar when clicking a link on mobile
+  document.querySelectorAll('.toc-list a').forEach(a => {
+    a.addEventListener('click', () => {
+      if (window.innerWidth <= 900) closeTOC();
+    });
+  });
+
+  // Reading progress
+  window.addEventListener('scroll', () => {
+    const el = document.documentElement;
+    const scrolled = el.scrollTop / (el.scrollHeight - el.clientHeight);
+    document.getElementById('progress').style.width = (scrolled * 100) + '%';
+  });
+</script>
+</body>
+</html>
